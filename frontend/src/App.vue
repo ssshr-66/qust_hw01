@@ -18,6 +18,15 @@ const detailItem = ref(null);
 const toast = ref('');
 const loadError = ref('');
 const form = reactive({ account: '', nickname: '', password: '', confirmPassword: '' });
+const adminType = ref('culture');
+const adminSection = ref('content');
+const adminRegistrations = ref([]);
+const adminStats = ref({});
+const adminUsers = ref([]);
+const registeredEventIds = ref([]);
+const adminItems = ref([]);
+const editingId = ref(null);
+const adminForm = reactive({ category: '', region: '', mark: '民', tone: '#c66f50', date: '', status: '报名中', location: '', title: '', summary: '', content: '' });
 let toastTimer;
 
 async function request(url, options = {}) {
@@ -46,6 +55,7 @@ async function loadContent() {
 async function loadCurrentUser() {
   try {
     currentUser.value = await request('/api/auth/me');
+    if (currentUser.value) await loadMyRegistrations();
   } catch {
     currentUser.value = null;
   }
@@ -53,6 +63,12 @@ async function loadCurrentUser() {
 
 function changePage(nextPage) {
   page.value = nextPage;
+  if (nextPage === 'admin' && currentUser.value?.role === 'ADMIN') {
+    if (adminSection.value === 'content') loadAdminItems();
+    if (adminSection.value === 'registrations') loadAdminRegistrations();
+    if (adminSection.value === 'stats') loadAdminStats();
+    if (adminSection.value === 'users') loadAdminUsers();
+  }
   window.scrollTo({ top: 0, behavior: 'smooth' });
 }
 
@@ -89,6 +105,7 @@ async function submitAuth() {
       })
     });
     currentUser.value = user;
+    await loadMyRegistrations();
     closeAuth();
     notify(mode === 'register' ? '注册成功，欢迎来到民艺拾光' : '登录成功，欢迎回来');
   } catch (error) {
@@ -100,6 +117,8 @@ async function logout() {
   try {
     await request('/api/auth/logout', { method: 'POST' });
     currentUser.value = null;
+    registeredEventIds.value = [];
+    page.value = 'home';
     notify('已退出登录');
   } catch (error) {
     notify(error.message);
@@ -108,6 +127,131 @@ async function logout() {
 
 function showDetail(item) {
   detailItem.value = item;
+}
+
+async function loadMyRegistrations() {
+  try {
+    registeredEventIds.value = await request('/api/events/my-registrations');
+  } catch {
+    registeredEventIds.value = [];
+  }
+}
+
+async function registerEvent(item) {
+  if (!currentUser.value) {
+    detailItem.value = null;
+    notify('请先登录后报名');
+    openAuth('login');
+    return;
+  }
+  try {
+    const result = await request('/api/events/' + item.id + '/registrations', { method: 'POST' });
+    if (!registeredEventIds.value.includes(item.id)) registeredEventIds.value.push(item.id);
+    notify(result.message);
+  } catch (error) {
+    notify(error.message);
+  }
+}
+
+async function loadAdminRegistrations() {
+  try {
+    adminRegistrations.value = await request('/api/admin/registrations');
+  } catch (error) {
+    notify(error.message);
+  }
+}
+
+async function loadAdminUsers() {
+  try {
+    adminUsers.value = await request('/api/admin/users');
+  } catch (error) {
+    notify(error.message);
+  }
+}
+
+async function deleteAdminUser(user) {
+  if (!window.confirm('确定删除用户“' + user.nickname + '”吗？该用户的报名记录也会删除。')) return;
+  try {
+    await request('/api/admin/users/' + user.id, { method: 'DELETE' });
+    await Promise.all([loadAdminUsers(), loadAdminStats(), loadAdminRegistrations()]);
+    notify('用户已删除');
+  } catch (error) {
+    notify(error.message);
+  }
+}
+
+async function loadAdminStats() {
+  try {
+    adminStats.value = await request('/api/admin/stats');
+  } catch (error) {
+    notify(error.message);
+  }
+}
+
+function selectAdminSection(section) {
+  adminSection.value = section;
+  if (section === 'content') loadAdminItems();
+  if (section === 'registrations') loadAdminRegistrations();
+  if (section === 'stats') loadAdminStats();
+  if (section === 'users') loadAdminUsers();
+}
+
+async function loadAdminItems() {
+  try {
+    adminItems.value = await request('/api/admin/' + adminType.value);
+  } catch (error) {
+    notify(error.message);
+  }
+}
+
+function resetAdminForm() {
+  editingId.value = null;
+  Object.assign(adminForm, { category: '', region: '', mark: '民', tone: '#c66f50', date: '', status: '报名中', location: '', title: '', summary: '', content: '' });
+}
+
+function selectAdminType(type) {
+  adminType.value = type;
+  resetAdminForm();
+  loadAdminItems();
+}
+
+function editAdminItem(item) {
+  resetAdminForm();
+  editingId.value = item.id;
+  Object.assign(adminForm, item);
+}
+
+async function saveAdminItem() {
+  let payload;
+  if (adminType.value === 'culture') {
+    payload = { category: adminForm.category, region: adminForm.region, mark: adminForm.mark, tone: adminForm.tone, title: adminForm.title, summary: adminForm.summary, content: adminForm.content };
+  } else if (adminType.value === 'news') {
+    payload = { category: adminForm.category, date: adminForm.date, title: adminForm.title, summary: adminForm.summary, content: adminForm.content };
+  } else {
+    payload = { date: adminForm.date, status: adminForm.status, location: adminForm.location, mark: adminForm.mark, tone: adminForm.tone, category: adminForm.category, title: adminForm.title, summary: adminForm.summary, content: adminForm.content };
+  }
+
+  try {
+    const path = '/api/admin/' + adminType.value + (editingId.value ? '/' + editingId.value : '');
+    await request(path, { method: editingId.value ? 'PUT' : 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
+    resetAdminForm();
+    await Promise.all([loadAdminItems(), loadContent()]);
+    notify('内容已保存');
+  } catch (error) {
+    notify(error.message);
+  }
+}
+
+async function deleteAdminItem(item) {
+  if (!window.confirm('确定删除“' + item.title + '”吗？')) return;
+  try {
+    await request('/api/admin/' + adminType.value + '/' + item.id, { method: 'DELETE' });
+    if (editingId.value === item.id) resetAdminForm();
+    await Promise.all([loadAdminItems(), loadContent()]);
+    notify('内容已删除');
+  } catch (error) {
+    notify(error.message);
+  }
 }
 
 onMounted(() => {
@@ -129,6 +273,7 @@ onMounted(() => {
           :class="{ active: page === item.key }" @click="changePage(item.key)">
           {{ item.label }}
         </button>
+        <button v-if="currentUser?.role === 'ADMIN'" :class="{ active: page === 'admin' }" @click="changePage('admin')">内容管理</button>
       </nav>
 
       <div class="account-area">
@@ -193,7 +338,75 @@ onMounted(() => {
         </div>
       </section>
 
-      <section v-else class="listing-page">
+      <section v-else-if="page === 'admin' && currentUser?.role === 'ADMIN'" class="listing-page admin-page">
+        <div class="listing-heading"><p class="eyebrow">ADMIN</p><h1>内容管理</h1><p>维护平台上的文化资讯、民俗新闻和活动信息。</p></div>
+        <div class="admin-tabs admin-section-tabs">
+          <button :class="{ active: adminSection === 'content' }" @click="selectAdminSection('content')">内容管理</button>
+          <button :class="{ active: adminSection === 'registrations' }" @click="selectAdminSection('registrations')">报名记录</button>
+          <button :class="{ active: adminSection === 'stats' }" @click="selectAdminSection('stats')">数据统计</button>
+          <button :class="{ active: adminSection === 'users' }" @click="selectAdminSection('users')">用户管理</button>
+        </div>
+
+        <template v-if="adminSection === 'content'">
+          <div class="admin-tabs">
+            <button v-for="item in navigation.slice(1)" :key="item.key" :class="{ active: adminType === item.key }" @click="selectAdminType(item.key)">{{ item.label }}</button>
+          </div>
+          <div class="admin-layout">
+            <form class="admin-form" @submit.prevent="saveAdminItem">
+              <h2>{{ editingId ? '编辑内容' : '新增内容' }}</h2>
+              <label v-if="adminType !== 'events'">类别<input v-model.trim="adminForm.category" required></label>
+              <label v-if="adminType === 'culture'">地区<input v-model.trim="adminForm.region" required></label>
+              <label v-if="adminType !== 'culture'">日期<input v-model.trim="adminForm.date" placeholder="例如：12月20日" required></label>
+              <label v-if="adminType === 'events'">活动分类<input v-model.trim="adminForm.category" required></label>
+              <label v-if="adminType === 'events'">状态<input v-model.trim="adminForm.status" placeholder="报名中" required></label>
+              <label v-if="adminType === 'events'">地点<input v-model.trim="adminForm.location" required></label>
+              <label v-if="adminType !== 'news'">展示文字<input v-model.trim="adminForm.mark" maxlength="20" required></label>
+              <label v-if="adminType !== 'news'">展示颜色<input v-model.trim="adminForm.tone" placeholder="#c66f50" required></label>
+              <label>标题<input v-model.trim="adminForm.title" required></label>
+              <label>简介<input v-model.trim="adminForm.summary" required></label>
+              <label>详细内容<textarea v-model.trim="adminForm.content" rows="4" required></textarea></label>
+              <div class="admin-form-actions">
+                <button class="button" type="submit">{{ editingId ? '保存修改' : '新增内容' }}</button>
+                <button v-if="editingId" class="text-button" type="button" @click="resetAdminForm">取消编辑</button>
+              </div>
+            </form>
+            <div class="admin-list">
+              <article v-for="item in adminItems" :key="item.id" class="admin-item">
+                <div><h3>{{ item.title }}</h3><p>{{ item.category }}<span v-if="item.region || item.location || item.date"> · {{ item.region || item.location || item.date }}</span></p><small>{{ item.summary }}</small></div>
+                <div class="admin-item-actions"><button class="text-button" @click="editAdminItem(item)">编辑</button><button class="text-button admin-delete" @click="deleteAdminItem(item)">删除</button></div>
+              </article>
+              <p v-if="!adminItems.length" class="admin-empty">当前分类还没有内容。</p>
+            </div>
+          </div>
+        </template>
+
+        <section v-else-if="adminSection === 'registrations'" class="admin-list registration-list">
+          <p class="admin-list-heading">报名记录：{{ adminRegistrations.length }} 人次</p>
+          <article v-for="item in adminRegistrations" :key="item.id" class="admin-item">
+            <div><h3>{{ item.eventTitle }} <small>（{{ item.eventCount }} 人报名）</small></h3><p>{{ item.eventDate }} · {{ item.nickname }}（{{ item.account }}）</p><small>{{ item.createdAt }}</small></div>
+          </article>
+          <p v-if="!adminRegistrations.length" class="admin-empty">暂时没有活动报名。</p>
+        </section>
+
+        <section v-else-if="adminSection === 'users'" class="admin-list user-list">
+          <p class="admin-list-heading">注册用户：{{ adminUsers.length }} 人</p>
+          <article v-for="user in adminUsers" :key="user.id" class="admin-item">
+            <div><h3>{{ user.nickname }}</h3><p>账号：{{ user.account }}</p><small>注册时间：{{ user.createdAt }}</small></div>
+            <div class="admin-item-actions"><button class="text-button admin-delete" @click="deleteAdminUser(user)">删除账号</button></div>
+          </article>
+          <p v-if="!adminUsers.length" class="admin-empty">暂无注册用户。</p>
+        </section>
+
+        <section v-else class="admin-stats">
+          <article><span>注册用户</span><strong>{{ adminStats.users || 0 }}</strong></article>
+          <article><span>文化资讯</span><strong>{{ adminStats.culture || 0 }}</strong></article>
+          <article><span>民俗新闻</span><strong>{{ adminStats.news || 0 }}</strong></article>
+          <article><span>民俗活动</span><strong>{{ adminStats.events || 0 }}</strong></article>
+          <article><span>活动报名</span><strong>{{ adminStats.registrations || 0 }}</strong></article>
+        </section>
+      </section>
+
+      <section v-else-if="page === 'events'" class="listing-page">
         <div class="listing-heading"><p class="eyebrow">MEET & EXPERIENCE</p><h1>民俗活动</h1><p>走近民间艺术，在亲手体验与真实相聚中感受民俗。</p></div>
         <div class="event-grid">
           <article class="event-card" v-for="item in eventItems" :key="item.id">
@@ -236,6 +449,7 @@ onMounted(() => {
         <h2>{{ detailItem.title }}</h2>
         <p class="detail-meta">{{ detailItem.region || detailItem.location || detailItem.date }}</p>
         <div class="detail-rule"></div><p class="detail-body">{{ detailItem.content || detailItem.summary }}</p>
+        <button v-if="detailItem.location" class="button" :disabled="registeredEventIds.includes(detailItem.id)" @click="registerEvent(detailItem)">{{ registeredEventIds.includes(detailItem.id) ? '已报名' : '我要报名' }}</button>
         <button class="button" @click="detailItem = null">我知道了</button>
       </article>
     </div>
