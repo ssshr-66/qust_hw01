@@ -169,3 +169,5 @@ button { cursor: pointer; }
 @media (max-width: 760px) {
   .admin-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
+
+.detail-modal .button + .button { margin-left: 8px; }

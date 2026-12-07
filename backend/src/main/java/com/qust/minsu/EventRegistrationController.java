@@ -4,6 +4,7 @@ import java.util.List;
 
 import jakarta.servlet.http.HttpSession;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.server.ResponseStatusException;
@@ -36,6 +37,13 @@ public class EventRegistrationController {
         int added = jdbc.update(
                 "INSERT IGNORE INTO event_registration(user_id, event_id) VALUES (?, ?)", userId, eventId);
         return new RegistrationResult(true, added == 0 ? "你已经报过名" : "报名成功");
+    }
+
+    @DeleteMapping("/{eventId}/registrations")
+    public ResponseEntity<Void> cancel(@PathVariable long eventId, HttpSession session) {
+        long userId = requireUser(session);
+        jdbc.update("DELETE FROM event_registration WHERE user_id = ? AND event_id = ?", userId, eventId);
+        return ResponseEntity.noContent().build();
     }
 
     private long requireUser(HttpSession session) {

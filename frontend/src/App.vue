@@ -153,6 +153,16 @@ async function registerEvent(item) {
   }
 }
 
+async function cancelEventRegistration(item) {
+  try {
+    await request('/api/events/' + item.id + '/registrations', { method: 'DELETE' });
+    registeredEventIds.value = registeredEventIds.value.filter(id => id !== item.id);
+    notify('已取消报名');
+  } catch (error) {
+    notify(error.message);
+  }
+}
+
 async function loadAdminRegistrations() {
   try {
     adminRegistrations.value = await request('/api/admin/registrations');
@@ -449,7 +459,7 @@ onMounted(() => {
         <h2>{{ detailItem.title }}</h2>
         <p class="detail-meta">{{ detailItem.region || detailItem.location || detailItem.date }}</p>
         <div class="detail-rule"></div><p class="detail-body">{{ detailItem.content || detailItem.summary }}</p>
-        <button v-if="detailItem.location" class="button" :disabled="registeredEventIds.includes(detailItem.id)" @click="registerEvent(detailItem)">{{ registeredEventIds.includes(detailItem.id) ? '已报名' : '我要报名' }}</button>
+        <button v-if="detailItem.location" class="button" @click="registeredEventIds.includes(detailItem.id) ? cancelEventRegistration(detailItem) : registerEvent(detailItem)">{{ registeredEventIds.includes(detailItem.id) ? '取消报名' : '我要报名' }}</button>
         <button class="button" @click="detailItem = null">我知道了</button>
       </article>
     </div>
