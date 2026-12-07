@@ -1,0 +1,245 @@
+<script setup>
+import { onMounted, reactive, ref } from 'vue';
+
+const navigation = [
+  { key: 'home', label: '首页' },
+  { key: 'culture', label: '文化资讯' },
+  { key: 'news', label: '民俗新闻' },
+  { key: 'events', label: '民俗活动' }
+];
+
+const page = ref('home');
+const cultureItems = ref([]);
+const newsItems = ref([]);
+const eventItems = ref([]);
+const currentUser = ref(null);
+const authMode = ref('');
+const detailItem = ref(null);
+const toast = ref('');
+const loadError = ref('');
+const form = reactive({ account: '', nickname: '', password: '', confirmPassword: '' });
+let toastTimer;
+
+async function request(url, options = {}) {
+  const response = await fetch(url, { credentials: 'include', ...options });
+  const body = response.status === 204 ? null : await response.json();
+  if (!response.ok) throw new Error(body?.message || body?.detail || '请求失败，请稍后重试');
+  return body;
+}
+
+async function loadContent() {
+  try {
+    const [culture, news, events] = await Promise.all([
+      request('/api/content/culture'),
+      request('/api/content/news'),
+      request('/api/content/events')
+    ]);
+    cultureItems.value = culture;
+    newsItems.value = news;
+    eventItems.value = events;
+    loadError.value = '';
+  } catch {
+    loadError.value = '内容暂时无法加载，请确认 MySQL 和 Spring 后端已经启动。';
+  }
+}
+
+async function loadCurrentUser() {
+  try {
+    currentUser.value = await request('/api/auth/me');
+  } catch {
+    currentUser.value = null;
+  }
+}
+
+function changePage(nextPage) {
+  page.value = nextPage;
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+}
+
+function openAuth(mode) {
+  Object.assign(form, { account: '', nickname: '', password: '', confirmPassword: '' });
+  authMode.value = mode;
+}
+
+function closeAuth() {
+  authMode.value = '';
+}
+
+function notify(message) {
+  toast.value = message;
+  window.clearTimeout(toastTimer);
+  toastTimer = window.setTimeout(() => { toast.value = ''; }, 2400);
+}
+
+async function submitAuth() {
+  const mode = authMode.value;
+  if (mode === 'register' && form.password !== form.confirmPassword) {
+    notify('两次输入的密码不一致');
+    return;
+  }
+
+  try {
+    const user = await request('/api/auth/' + mode, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        account: form.account,
+        nickname: form.nickname,
+        password: form.password
+      })
+    });
+    currentUser.value = user;
+    closeAuth();
+    notify(mode === 'register' ? '注册成功，欢迎来到民艺拾光' : '登录成功，欢迎回来');
+  } catch (error) {
+    notify(error.message);
+  }
+}
+
+async function logout() {
+  try {
+    await request('/api/auth/logout', { method: 'POST' });
+    currentUser.value = null;
+    notify('已退出登录');
+  } catch (error) {
+    notify(error.message);
+  }
+}
+
+function showDetail(item) {
+  detailItem.value = item;
+}
+
+onMounted(() => {
+  loadContent();
+  loadCurrentUser();
+});
+</script>
+
+<template>
+  <div>
+    <header class="site-header">
+      <a class="brand" href="#" @click.prevent="changePage('home')">
+        <span class="brand-mark">民</span>
+        <span><strong>民艺拾光</strong><small>中国民俗艺术传承平台</small></span>
+      </a>
+
+      <nav class="main-nav" aria-label="主导航">
+        <button v-for="item in navigation" :key="item.key"
+          :class="{ active: page === item.key }" @click="changePage(item.key)">
+          {{ item.label }}
+        </button>
+      </nav>
+
+      <div class="account-area">
+        <template v-if="currentUser">
+          <span class="welcome">你好，{{ currentUser.nickname }}</span>
+          <span class="avatar">{{ currentUser.nickname.slice(0, 1) }}</span>
+          <button class="text-button" @click="logout">退出</button>
+        </template>
+        <template v-else>
+          <button class="text-button" @click="openAuth('login')">登录</button>
+          <button class="button button-small" @click="openAuth('register')">注册</button>
+        </template>
+      </div>
+    </header>
+
+    <main class="page-shell">
+      <p v-if="loadError" class="load-error">{{ loadError }}</p>
+
+      <template v-if="page === 'home'">
+        <section class="home-intro">
+          <p class="eyebrow">民艺拾光</p>
+          <h1>中国民俗艺术传承平台</h1>
+          <p>民艺拾光面向关注传统文化的用户，集中展示各地民俗知识、传统技艺与地方风物，也记录民俗文化在当下的活动与传承情况。平台希望让民俗文化更容易被了解和关注，让传统文化走近日常生活。</p>
+        </section>
+
+        <section class="home-features">
+          <h2>平台特色</h2>
+          <div class="home-feature">
+            <strong>文化资讯</strong>
+            <p>围绕民间手艺、节庆习俗和地方风物进行介绍，呈现它们的历史来源、地域特色与生活意义，帮助用户认识不同地区的民俗文化。</p>
+          </div>
+          <div class="home-feature">
+            <strong>民俗新闻</strong>
+            <p>记录民俗相关的新闻动态和传承活动，展示各地民俗文化的保护、传播与发展情况，了解传统文化在当下的变化。</p>
+          </div>
+          <div class="home-feature">
+            <strong>民俗活动</strong>
+            <p>介绍民俗活动的主题、时间、地点等信息，让用户及时了解活动安排，发现身边的传统文化体验。</p>
+          </div>
+        </section>
+      </template>
+
+      <section v-else-if="page === 'culture'" class="listing-page">
+        <div class="listing-heading"><p class="eyebrow">CULTURE NOTES</p><h1>文化资讯</h1><p>循着地方风物与民间手艺，读懂民俗里的生活智慧。</p></div>
+        <div class="culture-grid">
+          <article class="culture-card" v-for="item in cultureItems" :key="item.id">
+            <div class="culture-illustration" :style="{ '--tone': item.tone }"><span class="art-stamp">{{ item.mark }}</span><small>{{ item.region }}</small></div>
+            <div class="card-copy"><p class="card-kicker">{{ item.category }} <span>·</span> {{ item.region }}</p><h3>{{ item.title }}</h3>
+              <p class="card-summary">{{ item.summary }}</p><button class="inline-link" @click="showDetail(item)">阅读故事 <span>↗</span></button>
+            </div>
+          </article>
+        </div>
+      </section>
+
+      <section v-else-if="page === 'news'" class="listing-page">
+        <div class="listing-heading"><p class="eyebrow">LATEST STORIES</p><h1>民俗新闻</h1><p>记录民俗活动与传承现场，让传统文化的当下被看见。</p></div>
+        <div class="news-list news-list-large">
+          <article class="news-row" v-for="item in newsItems" :key="item.id" @click="showDetail(item)">
+            <span class="news-date">{{ item.date }}</span><span class="news-category">{{ item.category }}</span>
+            <div><h3>{{ item.title }}</h3><p>{{ item.summary }}</p></div><span class="row-arrow">↗</span>
+          </article>
+        </div>
+      </section>
+
+      <section v-else class="listing-page">
+        <div class="listing-heading"><p class="eyebrow">MEET & EXPERIENCE</p><h1>民俗活动</h1><p>走近民间艺术，在亲手体验与真实相聚中感受民俗。</p></div>
+        <div class="event-grid">
+          <article class="event-card" v-for="item in eventItems" :key="item.id">
+            <div class="event-art" :style="{ '--tone': item.tone }"><span class="event-date">{{ item.date }}</span><span class="event-mark">{{ item.mark }}</span><span class="event-status">{{ item.status }}</span></div>
+            <div class="event-copy"><p class="card-kicker">{{ item.location }}</p><h3>{{ item.title }}</h3><p>{{ item.summary }}</p>
+              <button class="inline-link" @click="showDetail(item)">了解活动 <span>↗</span></button>
+            </div>
+          </article>
+        </div>
+      </section>
+    </main>
+
+    <footer class="site-footer"><a class="brand brand-footer" href="#" @click.prevent="changePage('home')"><span class="brand-mark">民</span><span><strong>民艺拾光</strong><small>让民俗艺术继续生长</small></span></a><span>中国民俗艺术传承平台 · 演示版</span></footer>
+
+    <div v-if="authMode" class="modal-backdrop" @click.self="closeAuth">
+      <section class="auth-modal">
+        <button class="modal-close" aria-label="关闭" @click="closeAuth">×</button>
+        <div class="auth-emblem">民</div>
+        <p class="eyebrow">{{ authMode === 'login' ? 'WELCOME BACK' : 'JOIN THE COMMUNITY' }}</p>
+        <h2>{{ authMode === 'login' ? '欢迎回来' : '注册新账号' }}</h2>
+        <p class="auth-subtitle">{{ authMode === 'login' ? '登录后继续探索民俗之美。' : '加入民艺拾光，一起发现身边的传统。' }}</p>
+        <form @submit.prevent="submitAuth">
+          <label>账号<input v-model.trim="form.account" autocomplete="username" placeholder="请输入账号" required></label>
+          <label v-if="authMode === 'register'">昵称<input v-model.trim="form.nickname" placeholder="给自己取个名字" required></label>
+          <label>密码<input v-model="form.password" type="password" :autocomplete="authMode === 'login' ? 'current-password' : 'new-password'" placeholder="至少 6 位密码" minlength="6" required></label>
+          <label v-if="authMode === 'register'">确认密码<input v-model="form.confirmPassword" type="password" autocomplete="new-password" placeholder="再输入一次密码" minlength="6" required></label>
+          <button class="button auth-submit" type="submit">{{ authMode === 'login' ? '登录' : '创建账号' }} <span>→</span></button>
+        </form>
+        <p class="auth-switch">{{ authMode === 'login' ? '还没有账号？' : '已经有账号？' }}
+          <button @click="openAuth(authMode === 'login' ? 'register' : 'login')">{{ authMode === 'login' ? '立即注册' : '直接登录' }}</button>
+        </p>
+        <p class="demo-note">账号和密码由 Spring 后端保存到数据库</p>
+      </section>
+    </div>
+
+    <div v-if="detailItem" class="modal-backdrop" @click.self="detailItem = null">
+      <article class="detail-modal">
+        <button class="modal-close" aria-label="关闭" @click="detailItem = null">×</button>
+        <p class="eyebrow">民艺拾光 · {{ detailItem.category || '活动信息' }}</p>
+        <h2>{{ detailItem.title }}</h2>
+        <p class="detail-meta">{{ detailItem.region || detailItem.location || detailItem.date }}</p>
+        <div class="detail-rule"></div><p class="detail-body">{{ detailItem.content || detailItem.summary }}</p>
+        <button class="button" @click="detailItem = null">我知道了</button>
+      </article>
+    </div>
+
+    <div v-if="toast" class="toast">{{ toast }}</div>
+  </div>
+</template>

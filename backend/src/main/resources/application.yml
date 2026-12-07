@@ -1,0 +1,19 @@
+server:
+  port: 8080
+  servlet:
+    session:
+      cookie:
+        http-only: true
+
+spring:
+  application:
+    name: folk-art-platform
+  datasource:
+    url: jdbc:mysql://localhost:3306/folk_art?createDatabaseIfNotExist=true&useUnicode=true&characterEncoding=UTF-8&serverTimezone=Asia/Shanghai
+    username: root
+    password: root
+    driver-class-name: com.mysql.cj.jdbc.Driver
+  sql:
+    init:
+      mode: always
+      encoding: UTF-8

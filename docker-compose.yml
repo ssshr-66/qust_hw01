@@ -1,0 +1,14 @@
+services:
+  mysql:
+    image: mysql:8.4
+    container_name: folk-art-mysql
+    environment:
+      MYSQL_ROOT_PASSWORD: root
+      MYSQL_DATABASE: folk_art
+    ports:
+      - "3306:3306"
+    volumes:
+      - folk_art_data:/var/lib/mysql
+
+volumes:
+  folk_art_data:
